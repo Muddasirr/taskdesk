@@ -653,6 +653,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Uses your GitHub App {slug} now": "Verwendet jetzt deine GitHub-App {slug}",
   "Uses Taskdesk Agents now": "Verwendet jetzt Taskdesk Agents",
   "Signed out of GitHub": "Von GitHub abgemeldet",
+  "Sign in again in Settings › Connectors › GitHub.": "Melde dich in Einstellungen › Konnektoren › GitHub erneut an.",
   "Click again: agents lose GitHub": "Nochmal klicken: Agenten verlieren GitHub",
   "Your agents lose GitHub until you sign in again": "Deine Agenten verlieren GitHub, bis du dich wieder anmeldest",
   "Changed the GitHub App": "GitHub-App geändert",
