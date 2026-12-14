@@ -12,3 +12,4 @@ export function appFor(file?: string): AppInUse;
 export function tokenClientId(t: { client_id?: unknown } | null | undefined): string;
 export function loadToken(file?: string): TokenRecord | null;
 export function setApp(app: { slug?: unknown; clientId?: unknown } | null, opts?: { file?: string; cli?: { token(): string | null; accounts(): string[]; logout(user: string): void } }): { app: AppInUse; changed: boolean; signedOut: boolean };
+export function logout(opts?: { file?: string; cli?: { token(): string | null; accounts(): string[]; logout(user: string): void } }): { signedOut: boolean; login: string | null; left: string[] };

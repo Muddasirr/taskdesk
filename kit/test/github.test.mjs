@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, installUrl, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
+import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, installUrl, isGithubMcp, login, logout, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-')), 'github-app.json')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -237,6 +237,23 @@ test('appFor: Taskdesk Agents by default; the own app once set; a broken file me
   assert.equal(appFor(file).own, false)
   fs.writeFileSync(path.join(path.dirname(file), APP_CONFIG), '{not json')
   assert.equal(appFor(file).clientId, DEFAULT_APP.clientId)
+})
+
+test('logout: gh forgets every github.com account and the token file goes; the app setting stays', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify({ client_id: OWN.clientId, access_token: 'ghu_own', login: 'alex-demo' }))
+  setApp(OWN, { file, cli: fakeCli('ghu_own', ['alex-demo']).cli })
+  const out = []
+  let accounts = ['alex-demo', 'octo']
+  const cli = { token: () => null, accounts: () => accounts, logout: (u) => { out.push(u); accounts = accounts.filter(a => a !== u) } }
+  assert.deepEqual(logout({ file, cli }), { signedOut: true, login: 'alex-demo', left: [] })
+  assert.deepEqual(out, ['alex-demo', 'octo'])
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(appFor(file).own, true, 'the own GitHub App is a setting, not part of the sign-in')
+  // Nothing to sign out: nothing happens. A login gh refuses to drop is reported.
+  assert.deepEqual(logout({ file: tmp(), cli: fakeCli(null, []).cli }), { signedOut: false, login: null, left: [] })
+  const stuck = fakeCli('gho_x', ['octo'])
+  assert.deepEqual(logout({ file: tmp(), cli: stuck.cli }), { signedOut: true, login: 'octo', left: ['octo'] })
 })
 
 test('setApp: another app drops the saved token and gh\'s copy of it; the same app keeps it', () => {

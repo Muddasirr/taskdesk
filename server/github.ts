@@ -12,7 +12,7 @@ import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
 import { isServer } from './mode.ts';
 import { kitJson, kitText } from './kit.ts';
-import { INSTALL_URL, appFor, appProblem, installUrl, loadToken, setApp } from '../kit/lib/github.mjs';
+import { INSTALL_URL, appFor, appProblem, installUrl, loadToken, logout, setApp } from '../kit/lib/github.mjs';
 import { isMultiplayer, listPeople } from './people.ts';
 
 /** Where the kit is (its `taskdesk` command): on a server the copy every person can run, else this checkout's. */
@@ -56,6 +56,24 @@ export async function setGithubApp(person: Person | undefined, app: { slug: stri
   return out;
 }
 
+/** What a sign-out did: who was signed in, whether anything was, and the gh accounts still there (none when it worked). */
+export type GithubLogout = { signedOut: boolean; login: string | null; left: string[] };
+
+/** Signs the person out of GitHub (Settings › Connectors › GitHub › Sign out): `taskdesk github logout` as the person
+ *  (multiplayer: their own gh and token file in their home) or in process (one person: the same files). gh forgets its
+ *  github.com logins and the app's token goes; the GitHub App setting and the picked repositories stay. Throws when gh
+ *  still holds a login afterwards. */
+export async function githubLogout(person: Person | undefined): Promise<GithubLogout> {
+  try {
+    if (person) return (await kitJson(person, ['github', 'logout'])) as GithubLogout;
+    const r = logout();
+    if (r.left.length) throw new Error(`gh is still signed in as ${r.left.join(', ')}.`);
+    return r;
+  } finally {
+    forgetGithubLogin(person);
+  }
+}
+
 /** Why a slug or client ID is not valid, or null (the kit's own check, so the web and the kit say the same). */
 export const githubAppProblem = (app: { slug?: unknown; clientId?: unknown }): string | null => appProblem(app);
 
@@ -97,8 +115,9 @@ export function githubLogin(person: Person | undefined, now = Date.now()): strin
   const c = cache.get(key);
   const old = !c || now - c.at > (c.login ? KNOWN_MS : FRESH_MS);
   if (old && !c?.run) {
-    const run = whoAmI(person).then((login) => {
-      cache.set(key, { at: Date.now(), login });
+    // A check that a sign-in or sign-out forgot meanwhile (forgetGithubLogin) must not put its old answer back.
+    const run: Promise<string | null> = whoAmI(person).then((login) => {
+      if (cache.get(key)?.run === run) cache.set(key, { at: Date.now(), login });
       return login;
     });
     cache.set(key, { at: c?.at ?? 0, login: c?.login ?? null, run });

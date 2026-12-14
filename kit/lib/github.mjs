@@ -11,6 +11,11 @@
 //   taskdesk github status    who is signed in, until when, and which repositories the token reaches
 //   taskdesk github app       which GitHub App the sign-in uses; `app set --slug <s> --client-id <id>` uses the
 //                             person's own app instead (self-hosting), `app reset` goes back to Taskdesk Agents
+//   taskdesk github logout    signs out: gh forgets every github.com account and the app's token file goes (Settings ›
+//                             Connectors › GitHub › Sign out, the person's own click). git's credential helper stays
+//                             (it only asks gh, which then has nothing: git cannot fall back to other saved
+//                             credentials), and so do the GitHub App setting, the github connector (no token: it
+//                             reaches nothing) and the repositories picked on GitHub; the next sign-in uses them again.
 //
 // The token goes to the GitHub CLI (`gh auth login --with-token`) and git uses it through `gh auth setup-git`, so every
 // tool that used the CLI's login before keeps working. User tokens last 8 hours; the refresh token (6 months) renews
@@ -207,6 +212,18 @@ export const ghCli = {
   },
 }
 
+/** Signs the person out of GitHub: gh forgets every account on github.com (the row in Settings shows gh's login,
+ *  whichever it is) and the app's token file goes, so the renewal has nothing to renew. Returns who was signed in
+ *  (`login`), whether anything was (`signedOut`) and the accounts gh still holds afterwards (`left`: should be none). */
+export function logout({ file = TOKEN_FILE, cli = ghCli } = {}) {
+  const t = loadToken(file)
+  const accounts = cli.accounts()
+  for (const a of accounts) cli.logout(a)
+  fs.rmSync(file, { force: true })
+  const left = accounts.length ? cli.accounts() : []
+  return { signedOut: !!t || accounts.length > 0, login: t?.login ?? accounts[0] ?? null, left }
+}
+
 /** One way only (a security rule): the GitHub CLI may hold only the token of Taskdesk's GitHub App. Any other login
  *  on github.com (the GitHub CLI's own `gh auth login` with `repo` over every repository, a personal access token) is
  *  signed out; with the app's token saved, that token goes back to gh instead. Returns what it did. */
@@ -369,7 +386,15 @@ export async function githubCommand(sub, flags = {}) {
     return
   }
   if (sub === 'app') return appCommand(flags)
-  throw new Error('taskdesk github login | refresh [--quiet] [--force] | status | app [set --slug <slug> --client-id <id> | reset] [--json]')
+  if (sub === 'logout') {
+    const r = logout()
+    const error = r.left.length ? `gh is still signed in as ${r.left.join(', ')}: run gh auth logout --hostname github.com` : null
+    if (flags.json) console.log(JSON.stringify({ ok: !error, ...r, ...(error ? { error } : {}) }))
+    else console.log(error ?? (r.signedOut ? `Signed out of GitHub${r.login ? ` (${r.login})` : ''}. Sign in again with taskdesk github login.` : 'Not signed in to GitHub.'))
+    if (error) process.exitCode = 1
+    return
+  }
+  throw new Error('taskdesk github login | logout | refresh [--quiet] [--force] | status | app [set --slug <slug> --client-id <id> | reset] [--json]')
 }
 
 /** `taskdesk github app [set --slug s --client-id id | reset] [--json]`: which GitHub App the sign-in uses. */

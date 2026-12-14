@@ -50,4 +50,8 @@ Then sign in again (Settings › Connectors › GitHub › Sign in to GitHub, or
 
 A token belongs to the app that issued it. So a change of the app signs you out of GitHub: Taskdesk deletes the saved token (`github-app.json`) and takes it out of `gh` when `gh` holds it, and the page tells you to sign in again. Taskdesk never sends a refresh token to another app's client ID: the token record keeps the client ID it came from, and `taskdesk github refresh` stops with "the sign-in ended" instead of renewing a token of the other app. Setting the same app again keeps the sign-in.
 
-Code: `kit/lib/github.mjs` (sign-in, renewal, `setApp`), `kit/lib/githubapp.mjs` (the default app and the checks), `server/github.ts` and `GET`/`POST /api/github/app` (`server/routes/setup.ts`), `web/GithubSettings.tsx`. Tests: `kit/test/github.test.mjs`.
+## Sign out
+
+Settings › Connectors › GitHub › **Sign out** (click it twice), or `taskdesk github logout` in a terminal as that person: `gh` forgets its github.com logins and Taskdesk deletes the saved token (`github-app.json`). Your agents then have no GitHub access until you sign in again. The GitHub App setting, the `github` connector and the repositories you picked on GitHub stay, so the next sign-in works as before. git's credential helper stays too: it only asks `gh`, which has no login now. Agents cannot sign you out.
+
+Code: `kit/lib/github.mjs` (sign-in, renewal, `setApp`, `logout`), `kit/lib/githubapp.mjs` (the default app and the checks), `server/github.ts` and `GET`/`POST /api/github/app`, `POST /api/github/logout` (`server/routes/setup.ts`), `web/GithubSettings.tsx`. Tests: `kit/test/github.test.mjs`, `server/githublogout.test.ts`.
