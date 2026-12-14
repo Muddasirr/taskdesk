@@ -39,7 +39,7 @@ import { isMultiplayer } from '../people.ts';
 import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
-import { claudeConfigured } from '../accounts.ts';
+import { claudeConfigured, forgetGhToken } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
 import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
@@ -427,6 +427,7 @@ export function register(router: Router) {
     forgetGithubLogin(who);
     const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
       forgetGithubLogin(who);
+      forgetGhToken();
       broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
       if (star && code === 0 && getSettings(person).githubStar !== 'starred') void starRepo(who).then((ok) => { if (ok) saveSettings({ githubStar: 'starred' }, person); });
     } });
@@ -450,6 +451,7 @@ export function register(router: Router) {
       const bad = app && githubAppProblem(app);
       if (bad) return json(res, 400, { error: bad });
       const r = await setGithubApp(who, app);
+      if (r.signedOut) forgetGhToken();
       broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
       return json(res, 200, r);
     } catch (e) {
@@ -473,6 +475,7 @@ export function register(router: Router) {
     } catch (e) {
       return json(res, 500, { error: (e as Error).message });
     } finally {
+      forgetGhToken();
       broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
     }
   });

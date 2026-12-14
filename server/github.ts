@@ -12,7 +12,7 @@ import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
 import { isServer } from './mode.ts';
 import { kitJson, kitText } from './kit.ts';
-import { INSTALL_URL, appFor, appProblem, installUrl, loadToken, logout, setApp } from '../kit/lib/github.mjs';
+import { INSTALL_URL, appFor, appProblem, ghCliFor, installUrl, loadToken, logout, setApp } from '../kit/lib/github.mjs';
 import { isMultiplayer, listPeople } from './people.ts';
 
 /** Where the kit is (its `taskdesk` command): on a server the copy every person can run, else this checkout's. */
@@ -49,7 +49,8 @@ export async function setGithubApp(person: Person | undefined, app: { slug: stri
   if (person) {
     out = (await kitJson(person, app ? ['github', 'app', 'set', '--slug', app.slug, '--client-id', app.clientId] : ['github', 'app', 'reset'])) as GithubApp;
   } else {
-    const r = setApp(app);
+    // gh as sessions run it (cleanEnv: the same PATH), not the service's own environment.
+    const r = setApp(app, { cli: ghCliFor(cleanEnv()) });
     out = { slug: r.app.slug, clientId: r.app.clientId, own: r.app.own, installUrl: installUrl(r.app), signedIn: !!loadToken(), changed: r.changed, signedOut: r.signedOut };
   }
   forgetGithubLogin(person);
@@ -66,8 +67,9 @@ export type GithubLogout = { signedOut: boolean; login: string | null; left: str
 export async function githubLogout(person: Person | undefined): Promise<GithubLogout> {
   try {
     if (person) return (await kitJson(person, ['github', 'logout'])) as GithubLogout;
-    const r = logout();
-    if (r.left.length) throw new Error(`gh is still signed in as ${r.left.join(', ')}.`);
+    // gh as sessions run it (cleanEnv: the same PATH, so the same gh and its login), not the service's own environment.
+    const r = logout({ cli: ghCliFor(cleanEnv()) });
+    if (r.left.length) throw new Error(`gh is still signed in: ${r.left.join(', ')}. Run gh auth logout --hostname github.com in a terminal.`);
     return r;
   } finally {
     forgetGithubLogin(person);
@@ -136,10 +138,18 @@ export async function githubLoginSettled(person: Person | undefined, waitMs = 5_
 /** After a sign-in in the terminal: look again at once. */
 export const forgetGithubLogin = (person: Person | undefined) => void cache.delete(person?.id ?? '');
 
-/** Waits for the check that runs now (the first call has no answer yet). */
+/** Waits for the check that runs now (the first call has no answer yet). A check that a sign-in or sign-out dropped
+ *  meanwhile (forgetGithubLogin) does not count: its answer is old, so a fresh check runs and that one answers. */
 export async function githubLoginNow(person: Person | undefined): Promise<string | null> {
-  githubLogin(person);
-  return (await cache.get(person?.id ?? '')?.run) ?? cache.get(person?.id ?? '')?.login ?? null;
+  const key = person?.id ?? '';
+  for (let i = 0; i < 3; i++) {
+    githubLogin(person);
+    const run = cache.get(key)?.run;
+    if (run) await run;
+    const c = cache.get(key);
+    if (c && !c.run) return c.login;
+  }
+  return cache.get(key)?.login ?? null;
 }
 
 /** The app's user tokens last 8 hours: renew them before they end (`taskdesk github refresh`, a no-op for a login

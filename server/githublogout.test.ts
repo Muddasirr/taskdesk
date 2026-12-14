@@ -1,6 +1,8 @@
 // Sign out of GitHub (POST /api/github/logout in routes/setup.ts, githubLogout in github.ts, kit/lib/github.mjs `logout`):
 // the person's own click signs gh out and drops the app's token; an agent is refused and nothing changes. A fake `gh`
-// on the PATH stands in for the GitHub CLI, so no real login is touched.
+// stands in for the GitHub CLI, so no real login is touched: it is first on the PATH (also cleanEnv's, which puts
+// $HOME/.local/bin first), gh's config folders point into a temp folder, and the kit refuses a gh login or logout on
+// the real config folder inside a test (guardRealGh). The last test checks the real gh login was not touched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,13 +17,14 @@ process.env.TASKDESK_KIT_HOME = path.join(dir, 'kit');
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.GH_CONFIG_DIR = path.join(dir, 'gh');
+process.env.XDG_CONFIG_HOME = path.join(dir, 'config');
 delete process.env.GH_TOKEN;
 delete process.env.GITHUB_TOKEN;
 
 // The fake GitHub CLI: signed in as alex-demo until `gh auth logout` ran; every call goes to the log.
-const bin = path.join(dir, 'bin');
+const bin = path.join(dir, '.local', 'bin');
 const log = path.join(dir, 'gh.log');
-fs.mkdirSync(bin);
+fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(log, '');
 fs.writeFileSync(
   path.join(bin, 'gh'),
@@ -38,6 +41,10 @@ exit 0
   { mode: 0o755 },
 );
 process.env.PATH = `${bin}:${process.env.PATH}`;
+
+// The real gh login of the user running the tests: it must look the same after this file ran.
+const realHosts = path.join(os.userInfo().homedir, '.config', 'gh', 'hosts.yml');
+const realBefore = fs.existsSync(realHosts) ? fs.statSync(realHosts).mtimeMs : null;
 
 const tokenFile = path.join(dir, 'kit', 'github-app.json');
 fs.mkdirSync(path.dirname(tokenFile), { recursive: true });
@@ -83,4 +90,8 @@ test('the person\'s own click signs gh out, drops the token and opens the GitHub
 test('only POST signs out', async () => {
   const r = await callApi(LOCAL_CTX, 'GET', '/api/github/logout');
   assert.notEqual(r.status, 200);
+});
+
+test('the real gh login of this user was not touched', () => {
+  assert.equal(fs.existsSync(realHosts) ? fs.statSync(realHosts).mtimeMs : null, realBefore);
 });
